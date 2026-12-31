@@ -203,8 +203,9 @@
     const styles = getComputedStyle(document.documentElement);
     const color = (name) => styles.getPropertyValue(name).trim();
     const page = color('--bg');
-    const top = screen === 'lesson' || screen === 'result' || screen === 'fail' ? page : color('--brand');
-    const bottom = screen === 'levelup' ? color('--brand') : page;
+    const branded = screen === 'levelup' || screen === 'splash';
+    const top = branded ? color('--brand') : page;
+    const bottom = branded ? color('--brand') : color('--card');
     document.querySelector('meta[name="theme-color"]').content = top;
     if (supports('6.9')) tg.setHeaderColor(top); // свой цвет шапки разрешён с версии 6.9
     if (supports('6.1')) tg.setBackgroundColor(page);
@@ -291,7 +292,7 @@
       if (remoteXp > progress.xp) {
         progress = remote;
         saveLocal();
-        if (screen === 'home') renderHome();
+        refreshTab();
       } else if (progress.xp > remoteXp) {
         cloudWrite();
       }
@@ -339,15 +340,15 @@
       if (supported && (synth.speaking || synth.pending)) synth.cancel();
     }
 
-    // onFail вызывается, если звук так и не пошёл.
-    function speak(text, onFail) {
+    // slow: медленная речь. onFail вызывается, если звук так и не пошёл.
+    function speak(text, { slow = false, onFail = null } = {}) {
       if (!available()) return;
       stop();
       const phrase = new SpeechSynthesisUtterance(text);
       utterance = phrase;
       phrase.lang = 'en-GB';
       phrase.voice = voice;
-      phrase.rate = 0.9;
+      phrase.rate = slow ? 0.55 : 0.9;
       const fail = () => {
         clearTimeout(timer);
         if (utterance !== phrase || !onFail) return;
@@ -365,9 +366,21 @@
     return { available, speak, stop };
   })();
 
-  const speakButton = (text, label) => (speech.available()
-    ? `<button type="button" class="speak" data-action="speak" data-text="${esc(text)}" aria-label="${label || 'Прослушать'}">${icon('speaker')}</button>`
-    : '');
+  // Две кнопки: обычная и медленная речь.
+  const audioButtons = (text) => (speech.available() ? `
+    <span class="audio">
+      <button type="button" class="speak" data-action="speak" data-text="${esc(text)}" aria-label="Прослушать">${icon('speaker')}</button>
+      <button type="button" class="speak is-slow" data-action="speak" data-slow="1" data-text="${esc(text)}" aria-label="Прослушать медленно">${icon('snail')}</button>
+    </span>` : '');
+
+  // Слово с переводом. Если озвучка есть, по нажатию звучит.
+  function wordItem([en, ru]) {
+    const label = `<b lang="en">${esc(en)}</b><span>${esc(ru)}</span>`;
+    return speech.available()
+      ? `<li><button type="button" class="word" data-action="speak" data-text="${esc(en)}">${icon('speaker')}${label}</button></li>`
+      : `<li><span class="word">${label}</span></li>`;
+  }
+  const wordList = (words) => `<ul class="words">${words.map(wordItem).join('')}</ul>`;
 
   /* ---------- Проверка ответов ---------- */
 
@@ -491,20 +504,64 @@
 
   let screen = 'splash';
 
+  const TABS = {
+    home: { title: 'Уроки', icon: 'tag', render: () => renderHome() },
+    words: { title: 'Слова', icon: 'words', render: () => renderWords() },
+    rules: { title: 'Правила', icon: 'book', render: () => renderRules() },
+    progress: { title: 'Прогресс', icon: 'chart', render: () => renderProgress() }
+  };
+
+  function tabBar() {
+    const buttons = Object.entries(TABS).map(([name, tab]) => `
+      <button type="button" class="tab" data-action="tab" data-tab="${name}"${name === screen ? ' aria-current="page"' : ''}>
+        ${icon(tab.icon)}<span>${tab.title}</span>
+      </button>`);
+    return `<nav class="tabs" aria-label="Разделы">${buttons.join('')}</nav>`;
+  }
+
   function show(name, html) {
     screen = name;
     app.className = `screen-${name}`;
-    app.innerHTML = html;
+    app.innerHTML = html + (TABS[name] ? tabBar() : '');
     window.scrollTo(0, 0);
     app.focus({ preventScroll: true });
     paintChrome();
     updateBackButton();
   }
 
+  // Перерисовывает открытый раздел, когда прогресс изменился не из-за нажатия.
+  function refreshTab() {
+    if (!TABS[screen]) return;
+    const top = window.scrollY;
+    TABS[screen].render();
+    window.scrollTo(0, top);
+  }
+
+  function topBar(title) {
+    const streak = streakNow();
+    const level = levelFor(progress.xp);
+    return `
+      <header class="topbar">
+        <h1>${title}</h1>
+        <ul class="chips">
+          <li aria-label="Уровень ${level}">Ур. ${level}</li>
+          <li aria-label="Серия: ${count(streak, DAYS)}">${icon('flame')}${streak}</li>
+          <li aria-label="Всего ${count(progress.xp, POINTS)}">${icon('star')}${progress.xp}</li>
+        </ul>
+      </header>`;
+  }
+
   function bar(ratio, label) {
     const percent = Math.round(ratio * 100);
     return `<div class="bar" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div>`;
   }
+
+  // Английский пример с переводом и озвучкой.
+  const example = ({ example: en, ru }) => `
+    <div class="example">
+      <p><b lang="en">${esc(en)}</b><span>${esc(ru)}</span></p>
+      ${audioButtons(en)}
+    </div>`;
 
   function levelBlock() {
     const { level, left, ratio } = levelProgress(progress.xp);
@@ -542,49 +599,127 @@
     return `<ul class="week" aria-label="Календарь недели">${cells.join('')}</ul>`;
   }
 
-  function lessonRow(lesson, index) {
+  // Карта уроков: ярлычки на одной нитке. Сдвиги вправо повторяются по кругу.
+  const MAP_SHIFTS = [0, 32, 64, 32];
+  const mapShift = (index) => MAP_SHIFTS[index % MAP_SHIFTS.length];
+
+  function mapStop(lesson, index) {
     const passed = index < progress.passed;
     const open = index <= progress.passed;
     const state = passed ? 'пройден' : open ? 'открыт' : 'закрыт';
     const mark = passed ? 'check' : open ? 'arrow' : 'lock';
+    const from = mapShift(index) + 32; // середина ярлычка шириной 64
+    const to = mapShift(index + 1) + 32;
+    const thread = index < LESSONS.length - 1 ? `
+        <svg class="map-thread${passed ? ' is-passed' : ''}" viewBox="0 0 128 100" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M${from} 0C${from} 50 ${to} 50 ${to} 100"/>
+        </svg>` : '';
     return `
-      <li>
-        <button type="button" class="lesson-row is-${passed ? 'passed' : open ? 'open' : 'locked'}"
+      <li>${thread}
+        <button type="button" class="lesson-row is-${passed ? 'passed' : open ? 'open' : 'locked'}" style="--shift:${mapShift(index)}px"
           data-action="start" data-index="${index}" ${open ? '' : 'disabled'}
           aria-label="Урок ${index + 1}. ${esc(lesson.title)}, ${state}">
-          <span class="lesson-number">${index + 1}</span>
+          <svg class="map-tag" viewBox="0 0 64 80" aria-hidden="true">
+            <path d="M8 28L21 8H43L56 28V76H8Z"/>
+            <circle cx="32" cy="18" r="3"/>
+            <text x="32" y="50" text-anchor="middle">${index + 1}</text>
+            <use href="#i-${mark}" x="23" y="54" width="18" height="18"></use>
+          </svg>
           <span class="lesson-text"><b>${esc(lesson.title)}</b><small>${esc(lesson.goal)}</small></span>
-          <span class="lesson-mark">${icon(mark)}</span>
         </button>
       </li>`;
   }
 
+  // Крупная карточка со следующим уроком.
+  function nextLessonCard() {
+    const index = progress.passed;
+    if (index >= LESSONS.length) {
+      return `
+        <section class="card next">
+          <h2>Курс пройден</h2>
+          <p class="hero-note">Все 10 уроков пройдены. Повторяйте любой: очки и серия продолжают расти.</p>
+        </section>`;
+    }
+    const item = LESSONS[index];
+    return `
+      <section class="card next">
+        <p class="label">Урок ${index + 1} из ${LESSONS.length}</p>
+        <h2>${esc(item.title)}</h2>
+        <p>${esc(item.goal)}</p>
+        ${example(item.rule)}
+        <button type="button" class="btn btn-accent" data-action="start" data-index="${index}">Начать урок ${index + 1}</button>
+      </section>`;
+  }
+
   function renderHome() {
-    const streak = streakNow();
     const { level, ratio } = levelProgress(progress.xp);
-    const nextIndex = progress.passed;
-    const allPassed = nextIndex >= LESSONS.length;
     show('home', `
+      ${topBar('Заварка')}
       <section class="hero">
-        <h1>Заварка</h1>
-        <p class="hero-sub">Английский с нуля</p>
-        ${teapot('idle', ratio, String(level))}
-        <p class="reminder${doneToday() ? ' is-done' : ''}">${reminderText(streak)}</p>
-        ${allPassed
-    ? '<p class="hero-note">Все 10 уроков пройдены. Повторяйте любой: очки и серия продолжают расти.</p>'
-    : `<button type="button" class="btn btn-accent" data-action="start" data-index="${nextIndex}">Начать урок ${nextIndex + 1}: ${esc(LESSONS[nextIndex].title)}</button>`}
+        <p class="reminder${doneToday() ? ' is-done' : ''}">${reminderText(streakNow())}</p>
+        <div class="scene">
+          <svg class="scene-cup" viewBox="0 0 96 84" aria-hidden="true">
+            <path class="scene-steam" d="M34 22c-6-6 5-10-1-18M50 22c-6-6 5-10-1-18"/>
+            <ellipse class="scene-plate" cx="44" cy="74" rx="40" ry="8"/>
+            <path class="scene-ear" d="M70 40c18-4 18 20-4 20"/>
+            <path class="scene-china" d="M14 32H72V44C72 62 60 72 43 72C26 72 14 62 14 44Z"/>
+            <ellipse class="scene-tea" cx="43" cy="33" rx="25" ry="5"/>
+          </svg>
+          ${teapot('idle', ratio, String(level))}
+        </div>
       </section>
-      <section class="block">${levelBlock()}</section>
-      <section class="block">
+      ${nextLessonCard()}
+      <section class="card">
+        <div class="card-head"><h2>Карта уроков</h2><p class="pill">${progress.passed} из ${LESSONS.length}</p></div>
+        <ol class="map">${LESSONS.map(mapStop).join('')}</ol>
+      </section>`);
+  }
+
+  function renderWords() {
+    const open = LESSONS.slice(0, progress.passed + 1);
+    const groups = open.map((item, index) => `
+      <section class="card">
+        <p class="label">Урок ${index + 1}</p>
+        <h2>${esc(item.title)}</h2>
+        ${wordList(item.words)}
+      </section>`);
+    show('words', `
+      ${topBar('Слова')}
+      ${speech.available() ? '<p class="note">Нажмите на слово, чтобы его услышать.</p>' : ''}
+      ${groups.reverse().join('')}
+      ${open.length < LESSONS.length ? '<p class="note">Слова следующих уроков появятся здесь, когда вы до них дойдёте.</p>' : ''}`);
+  }
+
+  const ruleBody = (rule) => `
+    <h2>${esc(rule.title)}</h2>
+    <p>${esc(rule.text)}</p>
+    ${example(rule)}`;
+
+  function renderRules() {
+    show('rules', `
+      ${topBar('Правила')}
+      ${LESSONS.map((item, index) => `
+        <section class="card">
+          <p class="label">Урок ${index + 1}. ${esc(item.title)}</p>
+          ${ruleBody(item.rule)}
+        </section>`).join('')}`);
+  }
+
+  function renderProgress() {
+    const streak = streakNow();
+    show('progress', `
+      ${topBar('Прогресс')}
+      <section class="card">${levelBlock()}</section>
+      <section class="card">
         <div class="streak">
           <span class="streak-number">${streak}</span>
           <p><b>${plural(streak, DAYS)} подряд</b><span>Рекорд: ${count(progress.best, DAYS)}</span></p>
         </div>
         ${weekBlock()}
       </section>
-      <section class="block">
-        <h2>Уроки</h2>
-        <ol class="lessons">${LESSONS.map(lessonRow).join('')}</ol>
+      <section class="card">
+        <div class="card-head"><h2>Уроки</h2><p class="pill">${progress.passed} из ${LESSONS.length}</p></div>
+        ${bar(progress.passed / LESSONS.length, 'Пройдено уроков')}
       </section>`);
   }
 
@@ -592,30 +727,37 @@
 
   let lesson = null;
 
-  function startLesson(index) {
+  // Перед заданиями показываем слова и правило. После потери всех жизней сразу начинаем с заданий.
+  function startLesson(index, withIntro) {
     if (index > progress.passed) return;
     const queue = LESSONS[index].tasks.map((task) => ({ task, repeat: false }));
     lesson = {
-      index, queue, total: queue.length, done: 0, lives: LIVES, errors: 0,
+      index, queue, total: queue.length, step: 0, done: 0, lives: LIVES, errors: 0,
       noAudio: false, task: null, repeat: false, answer: null, tiles: [], picked: [], checked: false
     };
-    nextTask();
+    if (withIntro) renderIntro();
+    else nextTask();
+  }
+
+  // Озвучки нет: убираем аудирование из урока без штрафа.
+  function dropListening() {
+    const rest = lesson.queue.filter(({ task }) => task.type !== 'listen');
+    if (rest.length === lesson.queue.length) return;
+    lesson.total -= lesson.queue.length - rest.length;
+    lesson.queue = rest;
+    lesson.noAudio = true;
   }
 
   function nextTask() {
     speech.stop();
-    // Озвучки нет: убираем аудирование из урока без штрафа.
-    while (lesson.queue.length && lesson.queue[0].task.type === 'listen' && !speech.available()) {
-      lesson.queue.shift();
-      lesson.total--;
-      lesson.noAudio = true;
-    }
+    if (!speech.available()) dropListening();
     if (!lesson.queue.length) {
       finishLesson();
       return;
     }
     const { task, repeat } = lesson.queue.shift();
     Object.assign(lesson, { task, repeat, answer: null, picked: [], checked: false });
+    if (!repeat) lesson.step++;
     lesson.tiles = task.type === 'build' ? buildTiles(task) : [];
     renderTask();
     if (task.type === 'listen') speech.speak(task.text);
@@ -627,9 +769,40 @@
     return `<div class="lives" role="img" aria-label="Жизни: ${lesson.lives} из ${LIVES}">${cups.join('')}</div>`;
   };
 
+  // Верхняя строка урока. В Telegram назад ведёт BackButton, в браузере нужна своя кнопка.
+  function lessonBar(ratio) {
+    const close = supports('6.1') ? ''
+      : `<button type="button" class="close" data-action="back" aria-label="Выйти из урока">${icon('close')}</button>`;
+    return `<header class="lesson-bar">${close}${bar(ratio, 'Прогресс урока')}${livesHtml()}</header>`;
+  }
+
+  function renderIntro() {
+    const item = LESSONS[lesson.index];
+    show('lesson', `
+      ${lessonBar(0)}
+      <section class="task">
+        <p class="step">Урок ${lesson.index + 1}. ${esc(item.title)}</p>
+        <h1>Слова урока</h1>
+        ${wordList(item.words)}
+        <div class="card">${ruleBody(item.rule)}</div>
+      </section>
+      <footer class="dock"><button type="button" class="btn btn-main" data-action="begin">К заданиям</button></footer>`);
+  }
+
   function phrase(text, extraClass) {
-    const button = isRussian(text) ? '' : speakButton(text);
-    return `<div class="phrase ${extraClass || ''}"><p lang="${langOf(text)}">${esc(text)}</p>${button}</div>`;
+    return `<div class="phrase ${extraClass || ''}"><p lang="${langOf(text)}">${esc(text)}</p>${isRussian(text) ? '' : audioButtons(text)}</div>`;
+  }
+
+  // Подсказка к сборке фразы: слова урока, которые есть в ответе.
+  function wordHints(task) {
+    const answer = ` ${normalize(task.answers[0])} `;
+    const words = LESSONS[lesson.index].words.filter(([en]) => answer.includes(` ${normalize(en)} `));
+    if (!words.length) return '';
+    return `
+      <details class="hint">
+        <summary>Подсказка по словам</summary>
+        <ul>${words.map(([en, ru]) => `<li><b lang="en">${esc(en)}</b> — ${esc(ru)}</li>`).join('')}</ul>
+      </details>`;
   }
 
   function optionsHtml(options) {
@@ -641,12 +814,13 @@
   const TASK_VIEWS = {
     choice: (task) => [phrase(task.text), optionsHtml([task.answer, ...task.wrong])],
     listen: (task) => [
-      `<button type="button" class="listen" data-action="listen">${icon('speaker')}<span>Прослушать</span></button>`,
+      `<div class="prompt-listen"><button type="button" class="listen" data-action="listen">${icon('speaker')}<span>Слушать</span></button>
+       <button type="button" class="listen listen-slow" data-action="listen-slow">${icon('snail')}<span>Медленно</span></button></div>`,
       optionsHtml([task.text, ...task.wrong])
     ],
     build: (task) => [
       phrase(task.ru),
-      '<div class="answer-line" aria-label="Ваша фраза"></div><div class="tiles" aria-label="Слова"></div>'
+      `${wordHints(task)}<div class="answer-line" aria-label="Ваша фраза" data-empty="Нажимайте на слова по порядку"></div><div class="tiles" aria-label="Слова"></div>`
     ],
     input: (task) => [
       phrase(task.ru),
@@ -657,7 +831,7 @@
       </form>`
     ],
     reply: (task) => [
-      `<p class="scene">${esc(task.scene)}</p>${phrase(task.line, 'bubble')}`,
+      `<p class="scene-text">${esc(task.scene)}</p>${phrase(task.line, 'bubble')}`,
       optionsHtml([task.answer, ...task.wrong])
     ]
   };
@@ -666,13 +840,12 @@
     const { task, repeat } = lesson;
     const [prompt, controls] = TASK_VIEWS[task.type](task);
     const ratio = lesson.done / lesson.total;
-    // В Telegram назад ведёт BackButton, в браузере нужна своя кнопка.
-    const close = supports('6.1') ? ''
-      : `<button type="button" class="close" data-action="back" aria-label="Выйти из урока">${icon('close')}</button>`;
     show('lesson', `
-      <header class="lesson-bar">${close}${bar(ratio, 'Прогресс урока')}${livesHtml()}</header>
+      ${lessonBar(ratio)}
       <section class="task">
-        ${repeat ? '<p class="repeat">Повторяем задание с ошибкой</p>' : ''}
+        ${repeat
+    ? '<p class="step repeat">Повторяем задание с ошибкой</p>'
+    : `<p class="step">Урок ${lesson.index + 1}, задание ${lesson.step} из ${lesson.total}</p>`}
         <h1>${INSTRUCTIONS[task.type]}</h1>
         <div class="prompt">${teapot('idle', ratio)}<div class="prompt-text">${prompt}</div></div>
         <div class="controls">${controls}</div>
@@ -714,6 +887,18 @@
     renderTiles();
     const next = app.querySelector(`[data-tile="${index}"]`);
     if (next) next.focus({ preventScroll: true });
+  }
+
+  // Нажали «Прослушать» или «Медленно», а звука нет: убираем аудирование из урока без штрафа.
+  function playTask(slow) {
+    const { task } = lesson;
+    const onFail = () => {
+      if (!lesson || lesson.task !== task || lesson.checked) return;
+      lesson.queue.unshift({ task, repeat: lesson.repeat });
+      if (!lesson.repeat) lesson.step--;
+      nextTask();
+    };
+    speech.speak(task.text, { slow, onFail });
   }
 
   function checkAnswer() {
@@ -765,7 +950,7 @@
       <p class="feedback-title">${right ? 'Верно!' : 'Неверно'}</p>
       <div class="feedback-answer">
         <p><span class="feedback-label">Правильный вариант:</span> <b lang="${langOf(answer)}">${esc(answer)}</b></p>
-        ${isRussian(answer) ? '' : speakButton(answer, 'Прослушать правильный вариант')}
+        ${isRussian(answer) ? '' : audioButtons(answer)}
       </div>
       ${task.type === 'listen' ? `<p class="feedback-ru">${esc(task.ru)}</p>` : ''}
       <p class="feedback-note">${esc(task.note)}</p>
@@ -794,20 +979,32 @@
     renderResult(earned, streakGrew);
   }
 
+  function starsHtml(errors) {
+    const stars = errors === 0 ? 3 : errors <= 2 ? 2 : 1;
+    return `<div class="stars" role="img" aria-label="Звёзды: ${stars} из 3">${[1, 2, 3].map((n) =>
+      `<svg class="star${n <= stars ? '' : ' is-empty'}" aria-hidden="true"><use href="#i-star"></use></svg>`).join('')}</div>`;
+  }
+
   function renderResult(earned, streakGrew) {
     const streak = streakNow();
+    const item = LESSONS[lesson.index];
     show('result', `
       <section class="task">
-        <h1>Урок пройден</h1>
-        <p class="result-title">${lesson.index + 1}. ${esc(LESSONS[lesson.index].title)}</p>
         ${teapot('happy', 1)}
-        <p class="result-points"><b>+${earned}</b> ${plural(earned, POINTS)}</p>
-        <dl class="facts">
-          <div><dt>Ошибки</dt><dd>${lesson.errors}</dd></div>
-          <div><dt>${streakGrew ? 'Серия выросла' : 'Серия'}</dt><dd>${count(streak, DAYS)}</dd></div>
-        </dl>
-        ${lesson.noAudio ? '<p class="result-note">На этом устройстве нет английской озвучки, поэтому аудирование пропущено без штрафа.</p>' : ''}
-        ${levelBlock()}
+        <p class="step">Урок ${lesson.index + 1}. ${esc(item.title)}</p>
+        <h1>Урок пройден</h1>
+        ${starsHtml(lesson.errors)}
+        <div class="facts">
+          <p class="result-points"><b>+${earned}</b> ${plural(earned, POINTS)}</p>
+          <p><b>${lesson.errors}</b> ${plural(lesson.errors, ['ошибка', 'ошибки', 'ошибок'])}</p>
+          <p${streakGrew ? ' class="is-new"' : ''}><b>${streak}</b> ${plural(streak, DAYS)} подряд</p>
+        </div>
+        ${lesson.noAudio ? '<p class="note">На этом устройстве нет английской озвучки, поэтому аудирование пропущено без штрафа.</p>' : ''}
+        <div class="card">${levelBlock()}</div>
+        <div class="card">
+          <h2>Слова урока</h2>
+          <ul class="learned">${item.words.map(([en, ru]) => `<li><b lang="en">${esc(en)}</b> — ${esc(ru)}</li>`).join('')}</ul>
+        </div>
       </section>
       <footer class="dock"><button type="button" class="btn btn-main" data-action="after-result">Дальше</button></footer>`);
   }
@@ -834,9 +1031,9 @@
   function renderFail() {
     show('fail', `
       <section class="task">
-        <h1>Жизни закончились</h1>
-        <p class="result-title">Урок начнётся с первого задания, и жизней снова будет ${LIVES}.</p>
         ${teapot('sad', 0)}
+        <h1>Жизни закончились</h1>
+        <p class="fail-text">Урок начнётся с первого задания, и жизней снова будет ${LIVES}.</p>
       </section>
       <footer class="dock">
         <button type="button" class="btn btn-main" data-action="restart">Начать урок заново</button>
@@ -874,7 +1071,7 @@
 
   function goBack() {
     if (dialogRoot.firstChild) closeDialog();
-    else if (screen === 'lesson') openExitDialog();
+    else if (screen === 'lesson' && lesson.task) openExitDialog(); // на экране слов терять ещё нечего
     else if (screen === 'result') afterResult();
     else if (screen !== 'home') goHome();
   }
@@ -882,24 +1079,22 @@
   /* ---------- События ---------- */
 
   const ACTIONS = {
-    start: (button) => startLesson(Number(button.dataset.index)),
+    tab: (button) => TABS[button.dataset.tab].render(),
+    start: (button) => startLesson(Number(button.dataset.index), true),
+    begin: nextTask,
     pick: pickOption,
-    tile: (button) => moveTile(Number(button.dataset.tile), true),
-    untile: (button) => moveTile(Number(button.dataset.tile), false),
-    speak: (button) => speech.speak(button.dataset.text),
-    // Нажали «Прослушать», а звука нет: убираем аудирование из урока без штрафа.
-    listen: () => {
-      const { task } = lesson;
-      speech.speak(task.text, () => {
-        if (!lesson || lesson.task !== task || lesson.checked) return;
-        lesson.queue.unshift({ task, repeat: lesson.repeat });
-        nextTask();
-      });
+    tile: (button) => {
+      moveTile(Number(button.dataset.tile), true);
+      speech.speak(button.textContent);
     },
+    untile: (button) => moveTile(Number(button.dataset.tile), false),
+    speak: (button) => speech.speak(button.dataset.text, { slow: Boolean(button.dataset.slow) }),
+    listen: () => playTask(false),
+    'listen-slow': () => playTask(true),
     check: checkAnswer,
     next: afterFeedback,
     'after-result': afterResult,
-    restart: () => startLesson(lesson.index),
+    restart: () => startLesson(lesson.index, false),
     back: goBack,
     stay: closeDialog,
     home: goHome
@@ -929,8 +1124,8 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       speech.stop();
-    } else if (screen === 'home') {
-      renderHome();
+    } else if (TABS[screen]) {
+      refreshTab();
       syncCloud();
     }
   });
@@ -953,9 +1148,7 @@
     // Скрипт Telegram пришёл позже: подключаем его к уже открытому приложению.
     if (!tg) {
       document.getElementById('tg-sdk').addEventListener('load', () => {
-        boot().then(() => {
-          if (screen === 'home') renderHome();
-        });
+        boot().then(refreshTab);
       });
     }
   });

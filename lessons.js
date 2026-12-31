@@ -1,6 +1,12 @@
 /*
   Данные уроков. Логики здесь нет: её читает app.js.
 
+  У каждого урока есть:
+    title, goal  название и чему он учит
+    words        слова урока: [по-английски, по-русски]
+    rule         правило: title, text, example (пример), ru (его перевод)
+    tasks        задания
+
   Типы заданий:
     choice  выбор перевода:       text, answer, wrong, note
     build   сборка фразы:         ru, answers, extra (лишние слова), note
@@ -17,6 +23,16 @@ window.LESSONS = [
   {
     title: 'Кафе',
     goal: 'Заказать кофе и попросить счёт',
+    words: [
+      ['coffee', 'кофе'], ['tea', 'чай'], ['the menu', 'меню'], ['the bill', 'счёт'],
+      ['sugar', 'сахар'], ['without', 'без'], ['take away', 'с собой'], ['please', 'пожалуйста']
+    ],
+    rule: {
+      title: 'Can I have…? — «Можно мне…?»',
+      text: 'Чтобы что-нибудь заказать, скажите Can I have, назовите блюдо или напиток и добавьте please.',
+      example: 'Can I have a coffee, please?',
+      ru: 'Можно мне кофе, пожалуйста?'
+    },
     tasks: [
       {
         type: 'choice',
@@ -85,6 +101,16 @@ window.LESSONS = [
   {
     title: 'Знакомство',
     goal: 'Представиться и расспросить собеседника',
+    words: [
+      ['name', 'имя'], ['friend', 'друг, подруга'], ['live', 'жить'], ['big', 'большой'],
+      ['city', 'город'], ['from', 'из'], ['fine', 'хорошо, в порядке'], ['too', 'тоже']
+    ],
+    rule: {
+      title: 'Am, is, are',
+      text: 'В английском предложении всегда есть глагол. По-русски мы говорим «я из Казани», а по-английски — «я есть из Казани»: I am, you are, he is, she is, it is.',
+      example: 'I\'m from Kazan.',
+      ru: 'Я из Казани.'
+    },
     tasks: [
       {
         type: 'choice',
@@ -148,6 +174,16 @@ window.LESSONS = [
   {
     title: 'Дорога',
     goal: 'Спросить путь и понять ответ',
+    words: [
+      ['station', 'вокзал, станция'], ['bus stop', 'автобусная остановка'], ['bank', 'банк'], ['museum', 'музей'],
+      ['left', 'налево'], ['right', 'направо'], ['straight on', 'прямо'], ['far', 'далеко']
+    ],
+    rule: {
+      title: 'Where is…? — «Где…?»',
+      text: 'Скажите Where is и назовите место с артиклем the. Чтобы вежливо обратиться к прохожему, начните с Excuse me.',
+      example: 'Excuse me, where is the station?',
+      ru: 'Извините, где вокзал?'
+    },
     tasks: [
       {
         type: 'choice',
@@ -215,6 +251,16 @@ window.LESSONS = [
   {
     title: 'Магазин',
     goal: 'Узнать цену и подобрать размер',
+    words: [
+      ['price', 'цена'], ['size', 'размер'], ['bigger', 'больше, побольше'], ['try on', 'примерить'],
+      ['expensive', 'дорогой'], ['cheap', 'дешёвый'], ['cash', 'наличные'], ['card', 'карта']
+    ],
+    rule: {
+      title: 'Вопрос о цене',
+      text: 'Об одной вещи спрашивают How much is it?, о нескольких — How much are they? Сначала идёт is или are, потом предмет.',
+      example: 'How much is it?',
+      ru: 'Сколько это стоит?'
+    },
     tasks: [
       {
         type: 'choice',
@@ -284,6 +330,16 @@ window.LESSONS = [
   {
     title: 'Врач',
     goal: 'Объяснить, что болит',
+    words: [
+      ['doctor', 'врач'], ['headache', 'головная боль'], ['sore throat', 'больное горло'], ['back', 'спина'],
+      ['hurt', 'болеть'], ['medicine', 'лекарство'], ['twice a day', 'два раза в день'], ['feel', 'чувствовать себя']
+    ],
+    rule: {
+      title: 'Как сказать, что болит',
+      text: 'Есть два способа. Первый: I have a… и название симптома, например I have a headache. Второй: my, часть тела и hurts.',
+      example: 'My back hurts.',
+      ru: 'У меня болит спина.'
+    },
     tasks: [
       {
         type: 'choice',
@@ -351,6 +407,16 @@ window.LESSONS = [
   {
     title: 'Отель',
     goal: 'Заселиться и попросить о мелочах',
+    words: [
+      ['room', 'номер, комната'], ['reservation', 'бронь'], ['breakfast', 'завтрак'], ['towel', 'полотенце'],
+      ['another', 'ещё один'], ['password', 'пароль'], ['night', 'ночь'], ['check in', 'заселиться']
+    ],
+    rule: {
+      title: 'There is… — «Есть…»',
+      text: 'Когда что-то где-то есть, говорят There is. Когда чего-то нет — There is no. Слово there здесь не переводится.',
+      example: 'There\'s no hot water in the room.',
+      ru: 'В номере нет горячей воды.'
+    },
     tasks: [
       {
         type: 'choice',
@@ -419,6 +485,16 @@ window.LESSONS = [
   {
     title: 'Аэропорт',
     goal: 'Пройти регистрацию и найти свой выход',
+    words: [
+      ['gate', 'выход на посадку'], ['flight', 'рейс'], ['boarding', 'посадка'], ['delayed', 'задержан'],
+      ['luggage', 'багаж'], ['hand luggage', 'ручная кладь'], ['window seat', 'место у окна'], ['passport', 'паспорт']
+    ],
+    rule: {
+      title: 'Вопросы с do и does',
+      text: 'Если в вопросе нет is или are, нужен помощник do. Для he, she, it и одного предмета берут does, и глагол теряет окончание -s: starts → does start.',
+      example: 'When does boarding start?',
+      ru: 'Когда начинается посадка?'
+    },
     tasks: [
       {
         type: 'choice',
@@ -486,6 +562,16 @@ window.LESSONS = [
   {
     title: 'Работа',
     goal: 'Рассказать о профессии и назначить встречу',
+    words: [
+      ['work', 'работать; работа'], ['office', 'офис'], ['meeting', 'встреча'], ['report', 'отчёт'],
+      ['file', 'файл'], ['send', 'прислать, отправить'], ['ready', 'готов'], ['free', 'свободен']
+    ],
+    rule: {
+      title: 'A или an',
+      text: 'A и an значат «один, какой-то». An ставят перед гласным звуком: an office, an hour. Перед согласным — a: a bank.',
+      example: 'I work in an office.',
+      ru: 'Я работаю в офисе.'
+    },
     tasks: [
       {
         type: 'choice',
@@ -549,6 +635,16 @@ window.LESSONS = [
   {
     title: 'Телефонный разговор',
     goal: 'Позвонить и оставить сообщение',
+    words: [
+      ['speak', 'говорить'], ['call back', 'перезвонить'], ['message', 'сообщение'], ['leave', 'оставить'],
+      ['wrong number', 'не тот номер'], ['slowly', 'медленно'], ['hear', 'слышать'], ['again', 'ещё раз']
+    ],
+    rule: {
+      title: 'Просьбы с can',
+      text: 'Can you…? — «Вы можете…?» Can I…? — «Можно мне…?» После can глагол идёт без to: can speak, can leave.',
+      example: 'Can you speak more slowly?',
+      ru: 'Вы можете говорить медленнее?'
+    },
     tasks: [
       {
         type: 'choice',
@@ -616,6 +712,16 @@ window.LESSONS = [
   {
     title: 'Планы с друзьями',
     goal: 'Позвать, согласиться и выбрать время',
+    words: [
+      ['weekend', 'выходные'], ['tonight', 'сегодня вечером'], ['cinema', 'кино, кинотеатр'], ['meet', 'встретиться'],
+      ['come', 'прийти'], ['busy', 'занят'], ['Friday', 'пятница'], ['Saturday', 'суббота']
+    ],
+    rule: {
+      title: 'At или on',
+      text: 'Со временем по часам говорят at: at seven. С днями недели — on: on Saturday.',
+      example: 'Let\'s meet on Friday at seven.',
+      ru: 'Давай встретимся в пятницу в семь.'
+    },
     tasks: [
       {
         type: 'choice',
