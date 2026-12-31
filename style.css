@@ -540,6 +540,11 @@ button:disabled {
   stroke: var(--accent);
 }
 
+.is-skipped .map-tag path {
+  stroke: var(--main-text);
+  stroke-width: 2.5;
+}
+
 .is-open .map-tag {
   color: #FFFFFF;
 }
@@ -605,6 +610,93 @@ button:disabled {
   margin-left: auto;
   color: var(--muted);
   text-align: right;
+}
+
+/* ---------- Карточки ---------- */
+
+.card p + .btn {
+  margin-top: 14px;
+}
+
+.screen-cards .task {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+
+.flip {
+  display: block;
+  width: 100%;
+  height: 300px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  perspective: 1000px;
+}
+
+.flip-inner {
+  position: relative;
+  display: block;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 350ms ease-out;
+}
+
+.is-flipped .flip-inner {
+  transform: rotateY(180deg);
+}
+
+.face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  border: 1px solid var(--edge);
+  border-bottom-width: 5px;
+  border-radius: var(--radius-card);
+  background: var(--card);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.face-back {
+  border-color: var(--main-edge);
+  background: var(--main);
+  color: #FFFFFF;
+  transform: rotateY(180deg);
+}
+
+.face b {
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+}
+
+.face small {
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.face-back small {
+  color: inherit;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.pair .btn {
+  margin: 0;
 }
 
 /* ---------- Прогресс ---------- */
@@ -703,6 +795,37 @@ button:disabled {
 .day.is-today .day-tag {
   stroke: var(--main-text);
   stroke-width: 3.5;
+}
+
+.english {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.english b {
+  display: block;
+  font-size: 19px;
+  line-height: 1.25;
+}
+
+.btn-small {
+  flex: none;
+  width: auto;
+  min-height: 44px;
+  padding: 8px 16px;
+  font-size: 16px;
+}
+
+/* ---------- Вопрос о знании английского ---------- */
+
+.screen-start .task {
+  padding-top: calc(4px + env(safe-area-inset-top));
+}
+
+.screen-start h1 {
+  margin-bottom: 12px;
 }
 
 /* ---------- Урок ---------- */
@@ -880,6 +1003,13 @@ button:disabled {
 
 .option + .option {
   margin-top: 9px;
+}
+
+.option small {
+  display: block;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 400;
 }
 
 .option::after {
@@ -1149,12 +1279,14 @@ button:disabled {
 /* ---------- Итоги, конец жизней, новый уровень ---------- */
 
 .screen-result .task,
+.screen-cards-done .task,
 .screen-fail .task {
   padding-top: calc(20px + env(safe-area-inset-top));
   text-align: center;
 }
 
-.screen-result .card {
+.screen-result .card,
+.screen-cards-done .card {
   text-align: left;
 }
 
@@ -1163,12 +1295,14 @@ button:disabled {
 }
 
 .screen-result h1,
+.screen-cards-done h1,
 .screen-fail h1,
 .levelup h1 {
   font-size: 30px;
 }
 
 .screen-result .pot,
+.screen-cards-done .pot,
 .screen-fail .pot {
   width: min(48%, 190px);
   margin: 0 auto;

@@ -13,6 +13,7 @@
   const CLOUD_TIMEOUT = 3000;
   const SDK_TIMEOUT = 3000;
   const DAYS_KEPT = 14;
+  const MIXED_DECK = 20; // столько карточек в наборе из слов разных уроков
 
   const LEVEL_NAMES = [
     'Холодная водичка',
@@ -25,6 +26,14 @@
     'Крепкая заварка',
     'Душа чаепития',
     'Главный самовар'
+  ];
+
+  // Ответы на вопрос при первом запуске. start: номер урока в LESSONS, с которого начать.
+  const ENGLISH = [
+    { name: 'Совсем не знаю', about: 'Начну с нуля, с урока 1', start: 0 },
+    { name: 'Знаю чуть-чуть', about: 'Понимаю отдельные слова, начну с урока 4', start: 3 },
+    { name: 'Знаю неплохо', about: 'Могу сказать простую фразу, начну с урока 7', start: 6 },
+    { name: 'Знаю хорошо', about: 'Хочу повторить, открою все уроки', start: 9 }
   ];
 
   const WEEKDAYS = [
@@ -125,7 +134,11 @@
 
   /* ---------- Прогресс и серия дней ---------- */
 
-  const emptyProgress = () => ({ xp: 0, passed: 0, streak: 0, best: 0, lastDay: null, days: [] });
+  // passed: сколько уроков позади, считая пропущенные. skipped: номера пропущенных.
+  // english: ответ о знании языка (номер в ENGLISH). asked: сколько раз на вопрос отвечали.
+  const emptyProgress = () => ({
+    xp: 0, passed: 0, skipped: [], english: 0, asked: 0, streak: 0, best: 0, lastDay: null, days: []
+  });
 
   let progress = emptyProgress();
 
@@ -141,14 +154,43 @@
     const whole = (value) => (Number.isSafeInteger(value) && value > 0 ? value : 0);
     const isDay = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
     const streak = whole(raw.streak);
+    const passed = Math.min(whole(raw.passed), LESSONS.length);
+    const skipped = Array.isArray(raw.skipped) ? raw.skipped : [];
     return {
       xp: whole(raw.xp),
-      passed: Math.min(whole(raw.passed), LESSONS.length),
+      passed,
+      skipped: LESSONS.map((_, index) => index).filter((index) => index < passed && skipped.includes(index)),
+      english: Math.min(whole(raw.english), ENGLISH.length - 1),
+      asked: whole(raw.asked),
       streak,
       best: Math.max(whole(raw.best), streak),
       lastDay: isDay(raw.lastDay) ? raw.lastDay : null,
       days: Array.isArray(raw.days) ? raw.days.filter(isDay).slice(-DAYS_KEPT) : []
     };
+  }
+
+  const isPassed = (index) => index < progress.passed && !progress.skipped.includes(index);
+  const passedCount = () => progress.passed - progress.skipped.length;
+
+  // Следующий урок: сначала новые по порядку, потом пропущенные. Если пройдены все, вернёт undefined.
+  const nextLesson = () => (progress.passed < LESSONS.length ? progress.passed : progress.skipped[0]);
+
+  // Тем, кто уже занимается, вопрос при запуске не задаём.
+  const needsQuestion = () => !progress.asked && !progress.xp;
+
+  // Запоминает ответ и сдвигает начало курса. Очки и пройденные уроки не меняются.
+  function chooseEnglish(answer) {
+    const done = LESSONS.map((_, index) => isPassed(index));
+    progress.english = answer;
+    progress.asked++;
+    progress.passed = Math.max(ENGLISH[answer].start, done.lastIndexOf(true) + 1);
+    progress.skipped = done.flatMap((passed, index) => (passed || index >= progress.passed ? [] : index));
+    save();
+  }
+
+  function markPassed(index) {
+    if (index === progress.passed) progress.passed++;
+    else progress.skipped = progress.skipped.filter((item) => item !== index);
   }
 
   // Отмечает пройденный урок в календаре. Возвращает true, если серия изменилась.
@@ -214,7 +256,7 @@
 
   function updateBackButton() {
     if (!supports('6.1')) return;
-    if (screen === 'home' || screen === 'splash') tg.BackButton.hide();
+    if (screen === 'home' || screen === 'splash' || (screen === 'start' && needsQuestion())) tg.BackButton.hide();
     else tg.BackButton.show();
   }
 
@@ -283,17 +325,19 @@
     tg.CloudStorage.setItem(STORAGE_KEY, value, () => {});
   }
 
-  // Очки только растут, поэтому новее та копия, где их больше.
+  // Очки только растут, поэтому новее та копия, где их больше. При равных очках: где чаще отвечали на вопрос.
+  const isNewer = (one, two) => (one.xp === two.xp ? one.asked > two.asked : one.xp > two.xp);
+
   // Сначала читаем облако и лишь потом пишем: так сбой чтения не затрёт чужой прогресс.
   function syncCloud() {
     if (!supports('6.9')) return Promise.resolve();
     return cloudRead().then((remote) => {
-      const remoteXp = remote ? remote.xp : 0;
-      if (remoteXp > progress.xp) {
-        progress = remote;
+      const cloud = remote || emptyProgress();
+      if (isNewer(cloud, progress)) {
+        progress = cloud;
         saveLocal();
         refreshTab();
-      } else if (progress.xp > remoteXp) {
+      } else if (isNewer(progress, cloud)) {
         cloudWrite();
       }
     }).catch(() => {}); // облако недоступно: остаётся локальная копия, повторим при следующем сохранении
@@ -531,6 +575,8 @@
 
   // Перерисовывает открытый раздел, когда прогресс изменился не из-за нажатия.
   function refreshTab() {
+    // Пока новичок читал вопрос, пришёл прогресс с другого устройства: спрашивать уже не нужно.
+    if (screen === 'start' && firstQuestion && !needsQuestion()) renderHome();
     if (!TABS[screen]) return;
     const top = window.scrollY;
     TABS[screen].render();
@@ -556,12 +602,46 @@
     return `<div class="bar" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div>`;
   }
 
+  const wordChips = (words) => `<ul class="learned">${words.map(([en, ru]) =>
+    `<li><b lang="en">${esc(en)}</b> — ${esc(ru)}</li>`).join('')}</ul>`;
+
   // Английский пример с переводом и озвучкой.
   const example = ({ example: en, ru }) => `
     <div class="example">
       <p><b lang="en">${esc(en)}</b><span>${esc(ru)}</span></p>
       ${audioButtons(en)}
     </div>`;
+
+  /* ---------- Вопрос о знании английского ---------- */
+
+  let firstQuestion = false; // true: первый запуск, false: ответ меняют в разделе «Прогресс»
+
+  function renderStart() {
+    firstQuestion = needsQuestion();
+    const close = firstQuestion || supports('6.1') ? ''
+      : `<header class="lesson-bar"><button type="button" class="close" data-action="back" aria-label="Вернуться без изменений">${icon('close')}</button></header>`;
+    const text = firstQuestion
+      ? 'Привет! Я чайник Буль. Подберу, с какого урока начать. Уроки до него тоже будут открыты.'
+      : 'Подберу урок заново. Очки, серия и пройденные уроки останутся.';
+    show('start', `
+      ${close}
+      <section class="task">
+        <div class="prompt">${teapot('idle', 0.5)}<p>${text}</p></div>
+        <h1>Как хорошо вы знаете английский?</h1>
+        <div class="options">${ENGLISH.map(({ name, about }, index) => `
+          <button type="button" class="option" data-action="english" data-value="${index}" aria-pressed="${!firstQuestion && progress.asked > 0 && index === progress.english}">
+            ${name}<small>${about}</small>
+          </button>`).join('')}
+        </div>
+      </section>
+      <footer class="dock"><button type="button" class="btn btn-main" data-action="save-english" ${firstQuestion || !progress.asked ? 'disabled' : ''}>Продолжить</button></footer>`);
+  }
+
+  function saveEnglish() {
+    chooseEnglish(Number(app.querySelector('.option[aria-pressed="true"]').dataset.value));
+    if (firstQuestion) renderHome();
+    else renderProgress();
+  }
 
   function levelBlock() {
     const { level, left, ratio } = levelProgress(progress.xp);
@@ -604,9 +684,10 @@
   const mapShift = (index) => MAP_SHIFTS[index % MAP_SHIFTS.length];
 
   function mapStop(lesson, index) {
-    const passed = index < progress.passed;
+    const passed = isPassed(index);
+    const skipped = index < progress.passed && !passed;
     const open = index <= progress.passed;
-    const state = passed ? 'пройден' : open ? 'открыт' : 'закрыт';
+    const state = passed ? 'пройден' : skipped ? 'пропущен, можно пройти' : open ? 'открыт' : 'закрыт';
     const mark = passed ? 'check' : open ? 'arrow' : 'lock';
     const from = mapShift(index) + 32; // середина ярлычка шириной 64
     const to = mapShift(index + 1) + 32;
@@ -616,7 +697,7 @@
         </svg>` : '';
     return `
       <li>${thread}
-        <button type="button" class="lesson-row is-${passed ? 'passed' : open ? 'open' : 'locked'}" style="--shift:${mapShift(index)}px"
+        <button type="button" class="lesson-row is-${passed ? 'passed' : skipped ? 'skipped' : open ? 'open' : 'locked'}" style="--shift:${mapShift(index)}px"
           data-action="start" data-index="${index}" ${open ? '' : 'disabled'}
           aria-label="Урок ${index + 1}. ${esc(lesson.title)}, ${state}">
           <svg class="map-tag" viewBox="0 0 64 80" aria-hidden="true">
@@ -632,8 +713,8 @@
 
   // Крупная карточка со следующим уроком.
   function nextLessonCard() {
-    const index = progress.passed;
-    if (index >= LESSONS.length) {
+    const index = nextLesson();
+    if (index === undefined) {
       return `
         <section class="card next">
           <h2>Курс пройден</h2>
@@ -643,7 +724,7 @@
     const item = LESSONS[index];
     return `
       <section class="card next">
-        <p class="label">Урок ${index + 1} из ${LESSONS.length}</p>
+        <p class="label">${index < progress.passed ? 'Пропущенный урок' : 'Урок'} ${index + 1} из ${LESSONS.length}</p>
         <h2>${esc(item.title)}</h2>
         <p>${esc(item.goal)}</p>
         ${example(item.rule)}
@@ -670,7 +751,7 @@
       </section>
       ${nextLessonCard()}
       <section class="card">
-        <div class="card-head"><h2>Карта уроков</h2><p class="pill">${progress.passed} из ${LESSONS.length}</p></div>
+        <div class="card-head"><h2>Карта уроков</h2><p class="pill">${passedCount()} из ${LESSONS.length}</p></div>
         <ol class="map">${LESSONS.map(mapStop).join('')}</ol>
       </section>`);
   }
@@ -679,15 +760,105 @@
     const open = LESSONS.slice(0, progress.passed + 1);
     const groups = open.map((item, index) => `
       <section class="card">
-        <p class="label">Урок ${index + 1}</p>
-        <h2>${esc(item.title)}</h2>
+        <div class="card-head">
+          <div><p class="label">Урок ${index + 1}</p><h2>${esc(item.title)}</h2></div>
+          <button type="button" class="btn btn-quiet btn-small" data-action="cards" data-index="${index}" aria-label="Карточки урока ${index + 1}">Карточки</button>
+        </div>
         ${wordList(item.words)}
       </section>`);
     show('words', `
       ${topBar('Слова')}
+      <section class="card">
+        <h2>Карточки</h2>
+        <p>Вспомните перевод и переверните карточку. Слова, которые не вспомнились, вернутся в конце.</p>
+        <button type="button" class="btn btn-accent" data-action="cards">${open.length > 1 ? 'Слова из разных уроков' : 'Слова первого урока'}</button>
+      </section>
       ${speech.available() ? '<p class="note">Нажмите на слово, чтобы его услышать.</p>' : ''}
       ${groups.reverse().join('')}
       ${open.length < LESSONS.length ? '<p class="note">Слова следующих уроков появятся здесь, когда вы до них дойдёте.</p>' : ''}`);
+  }
+
+  /* ---------- Карточки со словами ---------- */
+
+  let deck = null;
+
+  // index: номер урока. Без него берём случайные слова из всех открытых уроков.
+  function startCards(index) {
+    const all = LESSONS.slice(0, progress.passed + 1).flatMap((item) => item.words);
+    const words = index === undefined ? shuffle(all).slice(0, MIXED_DECK) : shuffle(LESSONS[index].words);
+    deck = { index, queue: words, total: words.length, missed: [] };
+    renderCard();
+  }
+
+  function renderCard() {
+    const [en, ru] = deck.queue[0];
+    const left = deck.queue.length;
+    show('cards', `
+      <header class="lesson-bar">
+        ${supports('6.1') ? '' : `<button type="button" class="close" data-action="back" aria-label="Закрыть карточки">${icon('close')}</button>`}
+        ${bar((deck.total - left) / deck.total, 'Пройдено карточек')}
+        <p class="pill" aria-label="Осталось карточек: ${left}">${left}</p>
+      </header>
+      <section class="task">
+        <button type="button" class="flip" data-action="flip">
+          <span class="flip-inner">
+            <span class="face"><b lang="en">${esc(en)}</b><small>Нажмите, чтобы перевернуть</small></span>
+            <span class="face face-back" aria-hidden="true"><b>${esc(ru)}</b><small lang="en">${esc(en)}</small></span>
+          </span>
+        </button>
+        ${audioButtons(en)}
+      </section>
+      <footer class="dock"><button type="button" class="btn btn-main" data-action="flip">Показать перевод</button></footer>`);
+    speech.speak(en);
+  }
+
+  function flipCard() {
+    const flipped = app.querySelector('.flip').classList.toggle('is-flipped');
+    const [front, back] = app.querySelectorAll('.face');
+    front.setAttribute('aria-hidden', String(flipped));
+    back.setAttribute('aria-hidden', String(!flipped));
+    haptic('tap');
+    const dock = app.querySelector('.dock');
+    if (dock.querySelector('[data-action="known"]')) return; // перевод уже видели, оценка доступна
+    dock.innerHTML = `
+      <div class="pair">
+        <button type="button" class="btn btn-quiet" data-action="missed">Не помню</button>
+        <button type="button" class="btn btn-main" data-action="known">Помню</button>
+      </div>`;
+    dock.querySelector('[data-action="known"]').focus({ preventScroll: true });
+  }
+
+  function rateCard(known) {
+    const word = deck.queue.shift();
+    if (!known) {
+      deck.queue.push(word);
+      if (!deck.missed.includes(word)) deck.missed.push(word);
+    }
+    speech.stop();
+    if (deck.queue.length) renderCard();
+    else renderCardsDone();
+  }
+
+  function renderCardsDone() {
+    const { total, missed } = deck;
+    haptic('success');
+    show('cards-done', `
+      <section class="task">
+        ${teapot('happy', 1)}
+        <h1>Карточки пройдены</h1>
+        <p class="fail-text">С первого раза: ${total - missed.length} из ${total}.</p>
+        ${missed.length ? `<div class="card"><h2>Стоит повторить</h2>${wordChips(missed)}</div>` : ''}
+      </section>
+      <footer class="dock">
+        <button type="button" class="btn btn-main" data-action="back">К словам</button>
+        <button type="button" class="btn btn-quiet" data-action="cards-again">Пройти ещё раз</button>
+      </footer>`);
+  }
+
+  function closeCards() {
+    speech.stop();
+    deck = null;
+    renderWords();
   }
 
   const ruleBody = (rule) => `
@@ -718,8 +889,12 @@
         ${weekBlock()}
       </section>
       <section class="card">
-        <div class="card-head"><h2>Уроки</h2><p class="pill">${progress.passed} из ${LESSONS.length}</p></div>
-        ${bar(progress.passed / LESSONS.length, 'Пройдено уроков')}
+        <div class="card-head"><h2>Уроки</h2><p class="pill">${passedCount()} из ${LESSONS.length}</p></div>
+        ${bar(passedCount() / LESSONS.length, 'Пройдено уроков')}
+      </section>
+      <section class="card english">
+        <p><span class="label">Знание английского</span><b>${progress.asked ? ENGLISH[progress.english].name : 'Не указано'}</b></p>
+        <button type="button" class="btn btn-quiet btn-small" data-action="ask-english">${progress.asked ? 'Изменить' : 'Указать'}</button>
       </section>`);
   }
 
@@ -862,11 +1037,15 @@
     app.querySelector('[data-action="check"]').disabled = !value;
   }
 
-  function pickOption(button) {
+  function selectOption(button) {
     app.querySelectorAll('.option').forEach((option) => {
       option.setAttribute('aria-pressed', String(option === button));
     });
     haptic('tap');
+  }
+
+  function pickOption(button) {
+    selectOption(button);
     setAnswer(button.dataset.value);
   }
 
@@ -970,7 +1149,7 @@
     const earned = Math.max(POINTS_MIN, POINTS_FULL - POINTS_PER_ERROR * lesson.errors);
     const levelBefore = levelFor(progress.xp);
     progress.xp += earned;
-    if (lesson.index === progress.passed) progress.passed++;
+    markPassed(lesson.index);
     const streakGrew = markToday();
     save();
     const level = levelFor(progress.xp);
@@ -1003,7 +1182,7 @@
         <div class="card">${levelBlock()}</div>
         <div class="card">
           <h2>Слова урока</h2>
-          <ul class="learned">${item.words.map(([en, ru]) => `<li><b lang="en">${esc(en)}</b> — ${esc(ru)}</li>`).join('')}</ul>
+          ${wordChips(item.words)}
         </div>
       </section>
       <footer class="dock"><button type="button" class="btn btn-main" data-action="after-result">Дальше</button></footer>`);
@@ -1073,6 +1252,8 @@
     if (dialogRoot.firstChild) closeDialog();
     else if (screen === 'lesson' && lesson.task) openExitDialog(); // на экране слов терять ещё нечего
     else if (screen === 'result') afterResult();
+    else if (screen === 'start') renderProgress();
+    else if (deck) closeCards();
     else if (screen !== 'home') goHome();
   }
 
@@ -1082,6 +1263,17 @@
     tab: (button) => TABS[button.dataset.tab].render(),
     start: (button) => startLesson(Number(button.dataset.index), true),
     begin: nextTask,
+    cards: (button) => startCards(button.dataset.index === undefined ? undefined : Number(button.dataset.index)),
+    'cards-again': () => startCards(deck.index),
+    flip: flipCard,
+    known: () => rateCard(true),
+    missed: () => rateCard(false),
+    'ask-english': renderStart,
+    english: (button) => {
+      selectOption(button);
+      app.querySelector('[data-action="save-english"]').disabled = false;
+    },
+    'save-english': saveEnglish,
     pick: pickOption,
     tile: (button) => {
       moveTile(Number(button.dataset.tile), true);
@@ -1137,14 +1329,15 @@
   function boot() {
     connectTelegram();
     const local = loadLocal();
-    if (local && local.xp > progress.xp) progress = local;
+    if (local && isNewer(local, progress)) progress = local;
     const timeout = new Promise((resolve) => setTimeout(resolve, CLOUD_TIMEOUT));
     return Promise.race([syncCloud(), timeout]);
   }
 
   applyTheme();
   waitForSdk().then(boot).then(() => {
-    renderHome();
+    if (needsQuestion()) renderStart();
+    else renderHome();
     // Скрипт Telegram пришёл позже: подключаем его к уже открытому приложению.
     if (!tg) {
       document.getElementById('tg-sdk').addEventListener('load', () => {
